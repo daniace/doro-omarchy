@@ -177,7 +177,9 @@ function estadoParaSubir(local, ahora) {
  */
 function aplicarRemoto(remoto, configuracionLocal, ahora) {
   var referencia = Date.parse(remoto.actualizadoEn)
-  if (!isFinite(referencia)) referencia = ahora
+  // Un `actualizadoEn` del futuro (otro reloj adelantado o un dato roto) correría
+  // las anclas: el reloj quedaría congelado o pasaría MAX_SEGUNDOS_VALIDOS.
+  if (!isFinite(referencia) || referencia > ahora) referencia = ahora
   var configuracion = configuracionDe(remoto.configuracion, configuracionLocal)
   var estado = {
     modo: remoto.modo,

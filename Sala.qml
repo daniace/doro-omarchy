@@ -28,6 +28,9 @@ Item {
   property string codigo: ""
   // Ya es miembro: se puede subir el reloj.
   property bool unida: false
+  // Con qué usuario se unió: la membresía es de ese usuario, no de la sesión que venga.
+  property string usuarioUnido: ""
+  onUnidaChanged: usuarioUnido = unida && nube.usuario ? nube.usuario.id : ""
   property bool enVivo: false
   property bool soporteRealtime: true
   readonly property string link: codigo ? Supabase.URL_WEB + "/invitacion/" + codigo : ""
@@ -118,6 +121,16 @@ Item {
     function onPreparadaChanged() { if (root.nube.preparada) root.conectar() }
     // Realtime corta el canal cuando vence el token: se le pasa el nuevo.
     function onSesionChanged() {
+      var usuario = root.nube.usuario ? root.nube.usuario.id : ""
+      if (root.unida && usuario !== root.usuarioUnido) {
+        // Otra cuenta (o ninguna): la sala se vuelve a unir con la nueva. Sin
+        // sesión no se reconecta, porque eso crearía un anónimo recién salido.
+        root.cerrarRealtime()
+        reintento.stop()
+        root.unida = false
+        if (usuario) root.conectar()
+        return
+      }
       if (root.enVivo && root.nube.sesion)
         root.enviar({ topic: root.tema(), event: "access_token", payload: { access_token: root.nube.sesion.access_token } })
     }
