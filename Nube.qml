@@ -48,9 +48,14 @@ Item {
   // token del anónimo para que `sumar-anonimo` pase lo hecho a la cuenta.
   property string tokenAnonimoPorFusionar: ""
 
+  // La carpeta ya es 700 (la crea Service); el archivo con tokens, además, 600.
   function cargar() {
     listo = true
-    permisos.running = true
+    protegerSesion()
+  }
+
+  function protegerSesion() {
+    Quickshell.execDetached(["chmod", "-f", "600", carpetaEstado + "/sesion.json"])
   }
 
   // ---- Pedidos
@@ -150,7 +155,7 @@ Item {
   // Un segundo clic mientras se prepara el primero lo reemplaza: abre una sola
   // pestaña, con el proveedor del último.
   function entrar(proveedor) {
-    if (!configurada || !Supabase.esProveedor(proveedor)) return
+    if (!preparada || !configurada || !Supabase.esProveedor(proveedor)) return
     instalarManejador(function() {
       pedirAzar(function(verificador) {
         if (!verificador) {
@@ -315,16 +320,11 @@ Item {
   }
 
   function abrir(url) {
+    if (!Supabase.urlSegura(url)) return console.warn("Doro: no se abre una URL que no es https")
     Quickshell.execDetached(["xdg-open", url])
   }
 
   // ---- Archivos
-
-  // La carpeta guarda tokens: solo para el usuario.
-  Process {
-    id: permisos
-    command: ["chmod", "700", root.carpetaEstado]
-  }
 
   // `doro://auth` vuelve al plugin: un .desktop que pasa la URL por IPC.
   property var alInstalarManejador: null
@@ -403,6 +403,8 @@ Item {
     atomicWrites: true
     printErrors: false
     onLoaded: if (!root.sesionLeida) { root.sesion = Supabase.sesionGuardada(text()); root.sesionLeida = true }
+    // atomicWrites recrea el archivo con la umask en cada guardado.
+    onSaved: root.protegerSesion()
     onLoadFailed: root.sesionLeida = true
   }
 
