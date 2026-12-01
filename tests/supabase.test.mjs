@@ -2,10 +2,20 @@
 // Supabase.js es un script de QML (`.pragma library`), así que se evalúa a mano en vez de importarlo.
 import fs from "node:fs"; import assert from "node:assert/strict"; import crypto from "node:crypto";
 const src = fs.readFileSync(new URL("../Supabase.js", import.meta.url), "utf8").replace(".pragma library", "");
-const S = new Function(src + "; return {URL_PROYECTO, ANON_KEY, configuracion, verificadorDesde, desafio, sha256, canjePkce, urlEntrar, urlVincular, parsearRetorno, sesionDesdeRespuesta, sesionGuardada, sesionVencida, pendientesGuardados, agregarPendiente, filasSesiones, sacarPendientes, resumen, fechaLocal};")();
+const S = new Function(src + "; return {URL_PROYECTO, ANON_KEY, configuracion, urlSegura, verificadorDesde, desafio, sha256, canjePkce, urlEntrar, urlVincular, parsearRetorno, sesionDesdeRespuesta, sesionGuardada, sesionVencida, pendientesGuardados, agregarPendiente, filasSesiones, sacarPendientes, resumen, fechaLocal};")();
 
 let c = S.configuracion('{"url":"https://x.supabase.co/","anonKey":"k"}'); assert.deepEqual(c, { url: "https://x.supabase.co", anonKey: "k" });
 assert.deepEqual(S.configuracion("basura{"), { url: S.URL_PROYECTO, anonKey: S.ANON_KEY });
+// Un backend sin cifrar vuelve a doro.page entero (su clave no sirve en otro proyecto), salvo un Supabase local.
+assert.deepEqual(S.configuracion('{"url":"http://x.supabase.co","anonKey":"k"}'), { url: S.URL_PROYECTO, anonKey: S.ANON_KEY });
+assert.deepEqual(S.configuracion("", { url: "http://evil.com", anonKey: "k" }), { url: S.URL_PROYECTO, anonKey: S.ANON_KEY });
+assert.deepEqual(S.configuracion('{"url":"http://127.0.0.1:54321/","anonKey":"k"}'), { url: "http://127.0.0.1:54321", anonKey: "k" });
+for (const u of ["https://doro.page/dashboard", "https://github.com/login?x=1", "http://localhost", "http://localhost:54321/auth/v1/authorize?a=b", "http://[::1]:8000"])
+  assert.ok(S.urlSegura(u), u);
+for (const u of ["http://doro.page", "http://localhost.evil.com", "http://localhost@evil.com", "http://127.0.0.1.nip.io", "javascript:alert(1)",
+  "file:///etc/passwd", "doro://auth", "https://", "https:// x", "-https://x", "HTTPS://X.CO", "https://user:pass@evil.com", "https://evil.com\\@good.com",
+  "https://evil.com/\u0000a", "https://evil.com/a\nb", "http://localhost:999999", "", null, undefined, 5])
+  assert.ok(!S.urlSegura(u), String(u));
 // PKCE: el SHA-256 a mano coincide con el de Node, y el desafío S256 es su base64url.
 for (const texto of ["", "abc", "a".repeat(55), "a".repeat(56), "a".repeat(64), "a".repeat(200)])
   assert.deepEqual(S.sha256([...Buffer.from(texto)]), [...crypto.createHash("sha256").update(texto).digest()], texto.length + " bytes");

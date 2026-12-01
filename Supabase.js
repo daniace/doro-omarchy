@@ -66,7 +66,15 @@ function configuracion(texto, base) {
   var respaldo = base || { url: URL_PROYECTO, anonKey: ANON_KEY }
   var url = typeof datos.url === "string" && datos.url ? datos.url : respaldo.url
   var anonKey = typeof datos.anonKey === "string" && datos.anonKey ? datos.anonKey : respaldo.anonKey
+  // Los tokens no viajan sin cifrar: un backend inseguro vuelve al de doro.page.
+  if (!urlSegura(url)) return { url: URL_PROYECTO, anonKey: ANON_KEY }
   return { url: url.replace(/\/+$/, ""), anonKey: anonKey }
+}
+
+/** `https://`, o `http://` solo en esta máquina (un Supabase local). En minúsculas: Sala arma la URL ws con `replace(/^http/, "ws")`. */
+function urlSegura(url) {
+  return typeof url === "string" &&
+    /^(https:\/\/[^\s\/?#\\@\x00-\x1f\x7f]+|http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?)([\/?#][^\s\x00-\x1f\x7f]*)?$/.test(url)
 }
 
 function esProveedor(proveedor) {

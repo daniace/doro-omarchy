@@ -380,11 +380,13 @@ Item {
 
   Process {
     id: crearCarpeta
-    command: ["mkdir", "-p", root.carpetaEstado]
-    onExited: {
+    // Guarda tokens: solo para el usuario, también si ya existía con otros permisos.
+    command: ["sh", "-c", 'mkdir -p -m 700 "$1" && chmod 700 "$1"', "sh", root.carpetaEstado]
+    onExited: function(codigo) {
       archivo.reload()
       root.escribirIconoAviso()
-      nube.cargar()
+      if (codigo === 0) nube.cargar()
+      else console.warn("Doro: no se pudo dejar la carpeta de estado en 700; la cuenta queda apagada")
     }
   }
 
