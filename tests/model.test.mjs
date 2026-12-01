@@ -48,6 +48,13 @@ assert.equal(S.aplicarRemoto({ tiempoRestante: 60, estaActivo: false, modo: "pom
 assert.equal(S.aplicarRemoto({ tiempoRestante: 60, estaActivo: true, modo: "pomodoro", actualizadoEn: new Date(t0 - 3600_000).toISOString() }, conf, t0).vencido, true);
 ap = S.aplicarRemoto({ tiempoRestante: 60, estaActivo: true, modo: "pomodoro", actualizadoEn: new Date(t0 - 61_000).toISOString() }, conf, t0);
 assert.equal(ap.vencido, false); assert.equal(ap.tiempoRestante, 0);
+// Un `actualizadoEn` del futuro no corre las anclas: la cuenta no pasa de lo que quedaba ni se congela.
+const futuro = new Date(t0 + 365 * 86400_000).toISOString();
+ap = S.aplicarRemoto({ tiempoRestante: 60, estaActivo: true, modo: "pomodoro", actualizadoEn: futuro }, conf, t0);
+assert.equal(ap.tiempoRestante, 60); assert.equal(ap.tiempoFinObjetivo, t0 + 60_000); assert.equal(ap.vencido, false);
+ap = S.aplicarRemoto({ tiempoRestante: 10, estaActivo: true, modo: "stopwatch", actualizadoEn: futuro }, conf, t0);
+assert.equal(ap.tiempoRestante, 10); assert.equal(ap.tiempoInicioCronometro, t0 - 10_000);
+assert.equal(S.aplicarRemoto({ tiempoRestante: 60, estaActivo: true, modo: "pomodoro", actualizadoEn: "basura" }, conf, t0).tiempoFinObjetivo, t0 + 60_000);
 ap = S.aplicarRemoto({ tiempoRestante: 10, estaActivo: true, modo: "stopwatch", actualizadoEn: new Date(t0 - 5000).toISOString() }, conf, t0);
 assert.equal(ap.tiempoRestante, 15); assert.equal(ap.tiempoInicioCronometro, t0 - 15_000);
 // La sala guardada.

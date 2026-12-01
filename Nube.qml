@@ -89,7 +89,8 @@ Item {
     asegurarSesion(crear, function(ok) {
       if (!ok) return cb(0, null)
       pedir(metodo, ruta, cuerpo, sesion.access_token, encabezados, function(estado, datos) {
-        if (estado !== 401) return cb(estado, datos)
+        // Sin sesión (se salió mientras tanto) no hay nada que refrescar.
+        if (estado !== 401 || !sesion) return cb(estado, datos)
         sesion.expires_at = 0
         asegurarSesion(false, function(ok2) {
           if (!ok2) return cb(401, datos)
@@ -274,7 +275,8 @@ Item {
     subiendo = true
     var lote = pendientes.slice()
     asegurarSesion(true, function(ok) {
-      if (!ok) {
+      // Sin usuario no hay a quién subirlos: quedan para después sin trabar la cola.
+      if (!ok || !usuario) {
         subiendo = false
         return
       }
@@ -300,14 +302,16 @@ Item {
   // ---- Resumen del panel (no crea sesión: sin pomodoros no hay nada que mostrar)
 
   function cargarResumen() {
-    if (!sesion) {
+    if (!sesion || !usuario) {
       resumen = null
       return
     }
-    pedirConSesion("GET", "/rest/v1/user_stats?select=current_streak,last_study_date&user_id=eq." + usuario.id,
+    // El id se toma ahora: la sesión puede cambiar entre los dos pedidos.
+    var id = usuario.id
+    pedirConSesion("GET", "/rest/v1/user_stats?select=current_streak,last_study_date&user_id=eq." + id,
       null, null, false, function(estado, stats) {
         if (estado !== 200) return
-        pedirConSesion("POST", "/rest/v1/rpc/get_dashboard_aggregates", { p_user_id: usuario.id }, null, false,
+        pedirConSesion("POST", "/rest/v1/rpc/get_dashboard_aggregates", { p_user_id: id }, null, false,
           function(estado2, agregados) {
             if (estado2 !== 200) return
             resumen = Supabase.resumen(Array.isArray(stats) ? stats[0] : null, agregados, new Date())
