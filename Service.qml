@@ -151,6 +151,8 @@ Item {
   }
 
   function establecerVolumen(id, valor) {
+    // Llega también por IPC: solo los sonidos del catálogo.
+    if (!Model.esSonido(id)) return
     var nueva = Object.assign({}, mezcla)
     var volumen = Math.max(0, Math.min(100, Math.round(valor)))
     if (volumen > 0) nueva[id] = volumen

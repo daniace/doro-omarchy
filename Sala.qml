@@ -66,7 +66,7 @@ Item {
         }
         cerrarRealtime()
         salaId = fila.room_id
-        codigo = fila.invite_code || ""
+        codigo = Model.esCodigoInvitacion(fila.invite_code) ? fila.invite_code : ""
         unida = true
         root.cambio()
         // Se siembra con el reloj de quien crea, como la web.
@@ -140,7 +140,7 @@ Item {
     var id = salaId
     nube.pedirConSesion("GET", "/rest/v1/room_invites?select=code&order=created_at.desc&limit=1&room_id=eq." + id,
       null, null, false, function(estado, datos) {
-        if (id === salaId && estado === 200 && Array.isArray(datos) && datos[0]) {
+        if (id === salaId && estado === 200 && Array.isArray(datos) && datos[0] && Model.esCodigoInvitacion(datos[0].code)) {
           codigo = datos[0].code
           root.cambio()
         }

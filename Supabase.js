@@ -224,6 +224,31 @@ function parsearRetorno(url) {
   return { autorizacion: datos.code }
 }
 
+var MOTIVOS_RETORNO = { retorno_invalido: "aviso.retornoInvalido", falta_codigo: "aviso.faltanTokens" }
+
+/**
+ * Qué hacer con una vuelta por `doro://auth`, dado el inicio de sesión en curso
+ * (`flujo`: `{ verificador, proveedor, vence, vincular, reabierto, canjeando }` o null).
+ * Cualquier proceso o página puede mandar una vuelta, así que:
+ *   - sin un flujo vigente, o con un canje en curso, se ignora;
+ *   - una vuelta que falla no corta el flujo: una falsa no puede arruinar la
+ *     verdadera, que llega después con el código bueno (el único que se canjea
+ *     con este verificador);
+ *   - `identity_already_exists` reabre el navegador una sola vez por flujo, y
+ *     solo si se estaba vinculando una cuenta a un anónimo.
+ * Devuelve `{ accion: "ignorar" | "canjear" | "reabrir" | "fallo", ... }`.
+ */
+function accionRetorno(flujo, url, ahora) {
+  if (!flujo || !(ahora < flujo.vence)) return { accion: "ignorar", motivo: "sin_flujo" }
+  if (flujo.canjeando) return { accion: "ignorar", motivo: "canjeando" }
+  var retorno = parsearRetorno(url)
+  if (retorno.autorizacion) return { accion: "canjear", codigo: retorno.autorizacion }
+  if (retorno.codigo === "identity_already_exists" && flujo.vincular && !flujo.reabierto)
+    return { accion: "reabrir" }
+  return { accion: "fallo", aviso: MOTIVOS_RETORNO[retorno.codigo] || "aviso.proveedorRechazo",
+    codigo: retorno.codigo, error: retorno.error }
+}
+
 /** Normaliza la sesión de `/signup`, `/token` o la vuelta del OAuth. */
 function sesionDesdeRespuesta(datos, ahora) {
   var expiraEn = Number(datos.expires_at) * 1000
