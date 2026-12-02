@@ -129,6 +129,17 @@ function parsearSala(texto) {
   return { codigo: codigo }
 }
 
+/** Un código de invitación como los que arma doro.page: letras y números. */
+function esCodigoInvitacion(texto) {
+  return typeof texto === "string" && /^[A-Za-z0-9]{4,32}$/.test(texto)
+}
+
+/** ¿Es el `id` de un sonido del catálogo? */
+function esSonido(id) {
+  for (var i = 0; i < SONIDOS_AMBIENTE.length; i++) if (SONIDOS_AMBIENTE[i].id === id) return true
+  return false
+}
+
 /** ¿Cumple el contrato `EstadoReloj`? (`esEstadoRelojValido` de la web). */
 function esEstadoReloj(valor) {
   return valor !== null && typeof valor === "object" &&
@@ -246,7 +257,7 @@ function estadoGuardado(texto) {
   // La sala en la que se estaba: al volver se reengancha.
   var sala = null
   if (datos.sala && esUuid(datos.sala.id))
-    sala = { id: datos.sala.id, codigo: typeof datos.sala.codigo === "string" ? datos.sala.codigo : "" }
+    sala = { id: datos.sala.id, codigo: esCodigoInvitacion(datos.sala.codigo) ? datos.sala.codigo : "" }
 
   return {
     configuracion: configuracion,

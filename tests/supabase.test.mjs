@@ -2,7 +2,7 @@
 // Supabase.js es un script de QML (`.pragma library`), así que se evalúa a mano en vez de importarlo.
 import fs from "node:fs"; import assert from "node:assert/strict"; import crypto from "node:crypto";
 const src = fs.readFileSync(new URL("../Supabase.js", import.meta.url), "utf8").replace(".pragma library", "");
-const S = new Function(src + "; return {URL_PROYECTO, ANON_KEY, configuracion, urlSegura, verificadorDesde, desafio, sha256, canjePkce, urlEntrar, urlVincular, parsearRetorno, sesionDesdeRespuesta, sesionGuardada, sesionVencida, pendientesGuardados, agregarPendiente, filasSesiones, sacarPendientes, resumen, fechaLocal};")();
+const S = new Function(src + "; return {URL_PROYECTO, ANON_KEY, configuracion, urlSegura, verificadorDesde, desafio, sha256, canjePkce, urlEntrar, urlVincular, parsearRetorno, accionRetorno, sesionDesdeRespuesta, sesionGuardada, sesionVencida, pendientesGuardados, agregarPendiente, filasSesiones, sacarPendientes, resumen, fechaLocal};")();
 
 let c = S.configuracion('{"url":"https://x.supabase.co/","anonKey":"k"}'); assert.deepEqual(c, { url: "https://x.supabase.co", anonKey: "k" });
 assert.deepEqual(S.configuracion("basura{"), { url: S.URL_PROYECTO, anonKey: S.ANON_KEY });
@@ -42,6 +42,27 @@ assert.deepEqual(S.parsearRetorno("doro://auth#error=access_denied"), { error: "
 // Solo `doro://auth` exacto: ni otro esquema ni otro host que empiece igual.
 for (const url of ["https://evil/?code=c", "doro://auth.evil.example/?code=c", "doro://authx?code=c", "doro://auth@evil/?code=c", "xdoro://auth?code=c", null])
   assert.equal(S.parsearRetorno(url).codigo, "retorno_invalido", String(url));
+
+// La decisión ante una vuelta: sin flujo vigente nada cuenta, y una vuelta que falla no corta el flujo.
+{
+  const ahora = 5_000;
+  const flujo = { verificador, proveedor: "github", vence: ahora + 1, vincular: false, reabierto: false };
+  assert.deepEqual(S.accionRetorno(null, "doro://auth?code=c", ahora), { accion: "ignorar", motivo: "sin_flujo" });
+  assert.deepEqual(S.accionRetorno({ ...flujo, vence: ahora }, "doro://auth?code=c", ahora), { accion: "ignorar", motivo: "sin_flujo" });
+  assert.deepEqual(S.accionRetorno({ ...flujo, vence: NaN }, "doro://auth?code=c", ahora).accion, "ignorar");
+  assert.deepEqual(S.accionRetorno({ ...flujo, canjeando: true }, "doro://auth?code=c", ahora), { accion: "ignorar", motivo: "canjeando" });
+  assert.deepEqual(S.accionRetorno(flujo, "doro://auth?code=c", ahora), { accion: "canjear", codigo: "c" });
+  // Una vuelta con tokens sueltos (la vieja forma implícita) no entra: falla y el flujo sigue.
+  assert.deepEqual(S.accionRetorno(flujo, "doro://auth#access_token=a&refresh_token=r", ahora),
+    { accion: "fallo", aviso: "aviso.faltanTokens", codigo: "falta_codigo", error: "" });
+  assert.equal(S.accionRetorno(flujo, "https://evil/?code=c", ahora).aviso, "aviso.retornoInvalido");
+  assert.equal(S.accionRetorno(flujo, "doro://auth#error=access_denied", ahora).aviso, "aviso.proveedorRechazo");
+  // `identity_already_exists` reabre solo al vincular un anónimo, y una sola vez.
+  const yaExiste = "doro://auth?error=server_error&error_code=identity_already_exists";
+  assert.equal(S.accionRetorno(flujo, yaExiste, ahora).accion, "fallo");
+  assert.deepEqual(S.accionRetorno({ ...flujo, vincular: true }, yaExiste, ahora), { accion: "reabrir" });
+  assert.equal(S.accionRetorno({ ...flujo, vincular: true, reabierto: true }, yaExiste, ahora).accion, "fallo");
+}
 
 const ahora = 1_000_000_000_000;
 const t = S.sesionDesdeRespuesta({ access_token: "a", refresh_token: "r", expires_in: 3600, user: { id: "u", is_anonymous: false, email: "e@x" } }, ahora);

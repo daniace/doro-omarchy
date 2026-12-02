@@ -39,10 +39,17 @@ Item {
   property bool pidiendoSesion: false
   property var esperandoSesion: []
 
-  // El inicio de sesión en curso, `{ verificador, proveedor, vence }`: solo en
-  // memoria y de un solo uso. Una vuelta por `doro://auth` sin él se ignora.
+  // El inicio de sesión en curso, `{ verificador, proveedor, vence, vincular,
+  // reabierto, canjeando }`: solo en memoria. Una vuelta por `doro://auth` sin
+  // él se ignora (ver `Supabase.accionRetorno`); termina al entrar, al vencer o
+  // al salir.
   property var flujo: null
   readonly property int vigenciaFlujo: 10 * 60 * 1000
+
+  // Un pedido que no contesta no puede dejar trabadas la sesión, la cola de
+  // pomodoros ni la sala (`pidiendoSesion`, `subiendo`): se corta y cuenta como
+  // sin red.
+  readonly property int plazoPedidoMs: 30 * 1000
 
   // Entrar a una cuenta que ya existía desde una sesión anónima: se guarda el
   // token del anónimo para que `sumar-anonimo` pase lo hecho a la cuenta.
@@ -62,15 +69,29 @@ Item {
 
   function pedir(metodo, ruta, cuerpo, token, encabezados, cb) {
     var xhr = new XMLHttpRequest()
+    var hecho = false
+    var plazo = plazoPedido.createObject(root, { interval: plazoPedidoMs })
+    var terminar = function(estado, datos) {
+      if (hecho) return
+      hecho = true
+      plazo.destroy()
+      cb(estado, datos)
+    }
+    plazo.triggered.connect(function() {
+      if (hecho) return
+      console.warn("Doro: sin respuesta de", metodo, ruta.split("?")[0], "en", plazoPedidoMs / 1000, "s")
+      terminar(0, null)
+      xhr.abort()
+    })
     xhr.onreadystatechange = function() {
-      if (xhr.readyState !== XMLHttpRequest.DONE) return
+      if (xhr.readyState !== XMLHttpRequest.DONE || hecho) return
       var datos = null
       try {
         datos = xhr.responseText ? JSON.parse(xhr.responseText) : null
       } catch (e) {
         datos = null
       }
-      cb(xhr.status, datos)
+      terminar(xhr.status, datos)
     }
     xhr.open(metodo, conf.url + ruta)
     xhr.setRequestHeader("apikey", conf.anonKey)
@@ -164,9 +185,11 @@ Item {
           root.aviso(t("aviso.noSePudoEntrar"), t("aviso.sinAzar"))
           return
         }
-        flujo = { verificador: verificador, proveedor: proveedor, vence: Date.now() + vigenciaFlujo }
+        var vincular = !!(usuario && usuario.anonimo)
+        flujo = { verificador: verificador, proveedor: proveedor, vence: Date.now() + vigenciaFlujo,
+                  vincular: vincular, reabierto: false }
         tokenAnonimoPorFusionar = ""
-        if (!usuario || !usuario.anonimo) return abrir(Supabase.urlEntrar(conf.url, proveedor, verificador))
+        if (!vincular) return abrir(Supabase.urlEntrar(conf.url, proveedor, verificador))
         // Anónimo: se le vincula la cuenta y conserva su id, como `linkIdentity`.
         pedirConSesion("GET", Supabase.urlVincular("", proveedor, verificador), null, null, false, function(estado, datos) {
           if (estado === 200 && datos && datos.url) abrir(datos.url)
@@ -177,41 +200,49 @@ Item {
   }
 
   // La vuelta del navegador por `doro://auth` (IPC `authCallback`). Cualquier
-  // proceso o página puede mandarla, así que sin un inicio de sesión en curso no
-  // hace nada, y el texto que trae nunca llega a un aviso.
+  // proceso o página puede mandarla: solo cuenta con un inicio de sesión en
+  // curso, el código solo se canjea con el verificador de este reloj, y el texto
+  // que trae nunca llega a un aviso.
   function recibirRetorno(url) {
-    var enCurso = flujo && Date.now() < flujo.vence ? flujo : null
-    if (!enCurso) {
-      flujo = null
-      console.warn("Doro: vuelta de doro://auth sin un inicio de sesión en curso; se ignora")
-      return
-    }
-    var retorno = Supabase.parsearRetorno(url)
-    if (!retorno.autorizacion) {
-      // La cuenta ya existía: se entra a ella y después se le suma el anónimo.
-      if (retorno.codigo === "identity_already_exists" && usuario && usuario.anonimo) {
-        tokenAnonimoPorFusionar = sesion.access_token
-        abrir(Supabase.urlEntrar(conf.url, enCurso.proveedor, enCurso.verificador))
-        return
-      }
-      flujo = null
-      tokenAnonimoPorFusionar = ""
-      if (retorno.error) console.warn("Doro: el inicio de sesión volvió con", retorno.codigo + ":", retorno.error)
-      var motivos = { retorno_invalido: "aviso.retornoInvalido", falta_codigo: "aviso.faltanTokens" }
-      root.aviso(t("aviso.noSePudoEntrar"), t(motivos[retorno.codigo] || "aviso.proveedorRechazo"))
+    var enCurso = flujo
+    var accion = Supabase.accionRetorno(enCurso, url, Date.now())
+
+    if (accion.accion === "ignorar") {
+      if (accion.motivo === "sin_flujo") flujo = null
+      console.warn("Doro: vuelta de doro://auth ignorada:", accion.motivo)
       return
     }
 
-    // De un solo uso: el código se canjea una vez, salga como salga.
-    flujo = null
-    pedir("POST", "/auth/v1/token?grant_type=pkce", Supabase.canjePkce(retorno.autorizacion, enCurso.verificador),
+    if (accion.accion === "reabrir") {
+      // La cuenta ya existía: se entra a ella y después se le suma el anónimo.
+      if (!usuario || !usuario.anonimo || !sesion) return
+      enCurso.reabierto = true
+      tokenAnonimoPorFusionar = sesion.access_token
+      abrir(Supabase.urlEntrar(conf.url, enCurso.proveedor, enCurso.verificador))
+      return
+    }
+
+    if (accion.accion === "fallo") {
+      // El flujo sigue: si la vuelta era falsa, la verdadera todavía puede llegar.
+      if (accion.error) console.warn("Doro: el inicio de sesión volvió con", accion.codigo + ":", accion.error)
+      root.aviso(t("aviso.noSePudoEntrar"), t(accion.aviso))
+      return
+    }
+
+    enCurso.canjeando = true
+    pedir("POST", "/auth/v1/token?grant_type=pkce", Supabase.canjePkce(accion.codigo, enCurso.verificador),
       null, null, function(estado, datos) {
+      enCurso.canjeando = false
+      // Se salió o se empezó otro inicio mientras tanto: este canje ya no manda.
+      if (flujo !== enCurso) return
       var nueva = estado === 200 && datos && datos.access_token ? Supabase.sesionDesdeRespuesta(datos, Date.now()) : null
       if (!nueva || !nueva.usuario) {
-        tokenAnonimoPorFusionar = ""
+        // Un código ajeno no se canjea con este verificador: el flujo sigue vivo.
+        console.warn("Doro: el canje del código respondió", estado)
         root.aviso(t("aviso.noSePudoEntrar"), t("aviso.sesionNoReconocida"))
         return
       }
+      flujo = null
       var nuevoUsuario = nueva.usuario
       establecerSesion(nueva)
       root.aviso("Doro", t("aviso.entraste", { nombre: nuevoUsuario.nombre || t("aviso.tuCuenta") }))
@@ -418,6 +449,12 @@ Item {
     atomicWrites: true
     printErrors: false
     onLoaded: { root.pendientes = Supabase.pendientesGuardados(text()); root.subirPendientes() }
+  }
+
+  // El plazo de cada pedido (`pedir`).
+  Component {
+    id: plazoPedido
+    Timer { running: true }
   }
 
   Timer {

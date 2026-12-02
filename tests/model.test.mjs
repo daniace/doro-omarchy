@@ -17,7 +17,7 @@ assert.equal(e.configuracion.pomodoro, 50); assert.equal(e.configuracion.autoBre
 console.log("Model.js: todo OK");
 
 // Salas
-const S = new Function(src + "; return {parsearSala, esEstadoReloj, estadoParaSubir, aplicarRemoto, estadoGuardado, esUuid};")();
+const S = new Function(src + "; return {parsearSala, esEstadoReloj, estadoParaSubir, aplicarRemoto, estadoGuardado, esUuid, esCodigoInvitacion, esSonido};")();
 const uuid = "11111111-2222-3333-4444-555555555555";
 assert.deepEqual(S.parsearSala("https://doro.page/invitacion/a1b2c3d4"), { codigo: "A1B2C3D4" });
 assert.deepEqual(S.parsearSala(" a1b2 c3d4 "), { codigo: "A1B2C3D4" });
@@ -59,5 +59,11 @@ ap = S.aplicarRemoto({ tiempoRestante: 10, estaActivo: true, modo: "stopwatch", 
 assert.equal(ap.tiempoRestante, 15); assert.equal(ap.tiempoInicioCronometro, t0 - 15_000);
 // La sala guardada.
 assert.deepEqual(S.estadoGuardado(JSON.stringify({ sala: { id: uuid, codigo: "AB12" } })).sala, { id: uuid, codigo: "AB12" });
+// Lo que viene del servidor o del archivo no arma links raros.
+assert.ok(S.esCodigoInvitacion("AB12")); assert.ok(S.esCodigoInvitacion("a1b2c3d4"));
+for (const c of ["", "AB1", "AB 12", "AB12/../x", "AB12?x=1", "A".repeat(33), null, 1234]) assert.ok(!S.esCodigoInvitacion(c), String(c));
+assert.equal(S.estadoGuardado(JSON.stringify({ sala: { id: uuid, codigo: "x/../../evil" } })).sala.codigo, "");
+// Solo sonidos del catálogo (el IPC `volume` recibe cualquier texto).
+assert.ok(S.esSonido("rain")); assert.ok(!S.esSonido("x")); assert.ok(!S.esSonido("__proto__")); assert.ok(!S.esSonido(undefined));
 assert.equal(S.estadoGuardado(JSON.stringify({ sala: { id: "x" } })).sala, null);
 console.log("Model.js (salas): todo OK");
